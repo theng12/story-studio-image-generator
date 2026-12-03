@@ -2,10 +2,10 @@
 
 ## 0.50.38 — 2026-12-03
 - Image jobs are claimed again. The heartbeat sent Gateway the raw account block while the claim path sent the merged one, so Gateway refused every heartbeat with HTTP 422 "account and telemetry.state must report the same worker state", and the refusal surfaced as "Gateway refused the claim". The heartbeat now sends the same merged block the claim does.
-- Settings can prove the Gateway connection: **Test connection** says in plain words whether the worker is connected and claiming, the token was refused, browser workers are switched off, or Gateway is unreachable. A successful read takes the worker id from the token, so a typed id cannot silently disagree with what Gateway paired.
+- Settings can prove the Gateway connection: **Test connection** reports each outcome in its own plain words instead of one generic failure. A successful read takes the worker id from the token, so a typed id cannot silently disagree with what Gateway paired.
 - The Gateway address is prefilled with http://127.0.0.1:8787 for this Mac; another Mac's https address is explained in the hint.
 - **Generate new ID** is gone: it invented an id Gateway had never paired, which is the most likely silent failure. The id now always comes from Gateway.
-- Every Gateway field carries its own hint, and the token has Show and Copy actions because Gateway stores only its hash and cannot show it again.
+- Every Gateway field carries its own hint, and the token has Show and Copy actions here as well as on Gateway's worker row.
 - The panel and Settings show three states that never read the same: **Not configured**, **Saved, not verified**, **Verified and claiming**.
 - Settings is one layout across all three generator extensions: Appearance, then Gateway Studio, then Mode, with the Flow request ids last.
 

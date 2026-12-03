@@ -77,7 +77,7 @@ export function gatewayFailureReason(error) {
   if (status === 401 || status === 403) {
     return `Token refused (HTTP ${status}) — Gateway does not recognise this token. Copy it again from when the worker was paired, or pair a new worker.`;
   }
-  if (status === 404) return 'Gateway answered HTTP 404 — browser workers are switched off in Gateway Studio KH (Providers → Workers).';
+  if (status === 404) return 'Gateway answered HTTP 404 — browser workers are switched off in Gateway Studio KH (Settings → Browser workers).';
   if (status) return `Gateway answered HTTP ${status}; the Gateway window has the reason.`;
   if (error?.unreachable || error?.name === 'TypeError' || error?.name === 'AbortError') {
     return 'Gateway unreachable — network error or timeout. Is Gateway Studio KH running at that address?';
