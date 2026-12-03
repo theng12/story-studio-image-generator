@@ -59,6 +59,7 @@ import {
 } from './lib/gateway-client.js';
 import {
   gatewayBinding,
+  gatewayInventoryReport,
   imageGatewayJobToItem,
   isImageGatewayJobQueued,
   claimMarkerIsStale,
@@ -1512,7 +1513,7 @@ function applyGatewayControl(settings, control) {
 }
 async function gatewayTelemetry(settings, account = null, flow = null) {
   const queue = await getQueue();
-  const stored = await chrome.storage.local.get([NEXT_PROVIDER_RUN_KEY, COOLDOWN_KEY, GATEWAY_CLAIM_KEY]);
+  const stored = await chrome.storage.local.get([NEXT_PROVIDER_RUN_KEY, COOLDOWN_KEY, GATEWAY_CLAIM_KEY, FLOW_MODEL_INVENTORY_KEY]);
   const control = await getGatewayControl(settings);
   const paused = await isPaused();
   // An expired marker is not a hold: reporting "recovering" while the worker goes on to claim
@@ -1535,7 +1536,10 @@ async function gatewayTelemetry(settings, account = null, flow = null) {
     flow: { projectId: typeof flow?.projectId === 'string' && flow.projectId ? flow.projectId : null },
     source: 'image.worker', observedAt: new Date(Date.now()).toISOString(),
   } };
-  return state;
+  // The captured Flow listing travels with the heartbeat so Gateway can serve the models this
+  // worker can actually run instead of a copied catalogue. A fallback list is never sent.
+  const inventory = gatewayInventoryReport(stored[FLOW_MODEL_INVENTORY_KEY]);
+  return inventory ? { ...state, inventory } : state;
 }
 // Gateway requires this block to repeat telemetry.state exactly.
 const gatewayAccountBlock = (account, telemetry) => (account ? { ...account, ...telemetry.state } : null);

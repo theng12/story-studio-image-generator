@@ -8,6 +8,22 @@ export const GATEWAY_IMAGE_KINDS = Object.freeze(['image']);
 // Only the ratios with an observed submit value; the rest are refused at claim.
 export const GATEWAY_IMAGE_ASPECTS = Object.freeze(['16:9', '9:16']);
 
+// What Gateway needs to offer the models this worker can actually run. Only a real capture is
+// reported: a fallback list is a guess and would replace Gateway's catalogue with fiction.
+export function gatewayInventoryReport(stored) {
+  if (stored?.source !== 'live' || !Array.isArray(stored.models) || !stored.models.length) return null;
+  const observedAt = Number.isFinite(stored.refreshedAt) ? new Date(stored.refreshedAt).toISOString() : null;
+  if (!observedAt) return null;
+  const maxReferenceImages = getProvider('flow').capabilities.maxReferences;
+  const models = stored.models.flatMap((model) => {
+    const id = String(model?.modelId || '').trim();
+    const label = String(model?.modelLabel || '').trim();
+    if (!id || !label) return [];
+    return [{ id, label, modality: 'image', aspectRatios: [...GATEWAY_IMAGE_ASPECTS], maxReferenceImages }];
+  });
+  return models.length ? { source: 'live', observedAt, models } : null;
+}
+
 // The one place the panel and Settings agree on what the saved connection is.
 // `verified` is stamped by the worker only after a real health read, and carries a fingerprint of
 // the exact address + worker id + token, so editing any of them drops back to "not verified".

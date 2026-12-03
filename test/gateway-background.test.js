@@ -337,6 +337,30 @@ test('telemetry reports the actual longer cooldown, unknown account facts and re
   } finally { worker.restore(); }
 });
 
+test('telemetry carries the captured Flow listing, and a fallback list is never sent', async () => {
+  const clock = { now: 9_200_000 };
+  const live = { source: 'live', refreshedAt: clock.now, models: [{ modelId: 'GEM_PIX_2', modelLabel: 'Nano Banana Pro' }] };
+  const worker = await boot({ local: { gatewayConnection: clone(connection), imageGeneratorWorkMode: 'gateway', flowImageModelInventory: live }, clock });
+  try {
+    worker.tick(); await waitFor(() => worker.calls.some(({ url }) => url.endsWith('/telemetry'))); await worker.stopped();
+    const inventory = JSON.parse(worker.calls.find(({ url }) => url.endsWith('/telemetry')).init.body).telemetry.inventory;
+    assert.equal(inventory.source, 'live');
+    assert.equal(inventory.observedAt, new Date(clock.now).toISOString());
+    assert.deepEqual(inventory.models, [{
+      id: 'GEM_PIX_2', label: 'Nano Banana Pro', modality: 'image',
+      aspectRatios: ['16:9', '9:16'], maxReferenceImages: 4,
+    }]);
+  } finally { worker.restore(); }
+
+  const guessed = await boot({ local: { gatewayConnection: clone(connection), imageGeneratorWorkMode: 'gateway',
+    flowImageModelInventory: { source: 'fallback', refreshedAt: clock.now, models: [{ modelId: 'FALLBACK_MODEL', modelLabel: 'Guess' }] } }, clock });
+  try {
+    guessed.tick(); await waitFor(() => guessed.calls.some(({ url }) => url.endsWith('/telemetry'))); await guessed.stopped();
+    const body = JSON.parse(guessed.calls.find(({ url }) => url.endsWith('/telemetry')).init.body);
+    assert.equal(Object.hasOwn(body.telemetry, 'inventory'), false, 'a fallback catalogue is never reported as live');
+  } finally { guessed.restore(); }
+});
+
 test('telemetry retains the next pending provider cooldown rather than substituting the shorter Flow wait', async () => {
   const clock = { now: 9_500_000 };
   const local = { gatewayConnection: clone(connection), imageGeneratorWorkMode: 'gateway',

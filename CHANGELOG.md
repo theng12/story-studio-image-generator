@@ -1,5 +1,8 @@
 # What's new — Story Studio Image Generator
 
+Most recent first. Reload the extension from `chrome://extensions` to pick up a
+new version. Older releases live in `git log`.
+
 ## 0.50.38 — 2026-12-03
 - Image jobs are claimed again. The heartbeat sent Gateway the raw account block while the claim path sent the merged one, so Gateway refused every heartbeat with HTTP 422 "account and telemetry.state must report the same worker state", and the refusal surfaced as "Gateway refused the claim". The heartbeat now sends the same merged block the claim does.
 - Settings can prove the Gateway connection: **Test connection** reports each outcome in its own plain words instead of one generic failure. A successful read takes the worker id from the token, so a typed id cannot silently disagree with what Gateway paired.
@@ -8,9 +11,7 @@
 - Every Gateway field carries its own hint, and the token has Show and Copy actions here as well as on Gateway's worker row.
 - The panel and Settings show three states that never read the same: **Not configured**, **Saved, not verified**, **Verified and claiming**.
 - Settings is one layout across all three generator extensions: Appearance, then Gateway Studio, then Mode, with the Flow request ids last.
-
-Most recent first. Reload the extension from `chrome://extensions` to pick up a
-new version. Older releases live in `git log`.
+- The heartbeat and every claim now carry the captured Flow model listing (id, label, modalities, lengths, ratios, reference limit), so Gateway can offer the models this worker can actually run instead of a copied catalogue. Only a real capture travels; a fallback list is never reported as live.
 
 ## 0.50.37 — 2026-11-26
 - The panel now says why no image work is being claimed when Gateway has its dispatch switch off. The worker stopped at that switch with nothing written anywhere, and with an empty queue the panel fell back to "claim loop ticking", so a worker Gateway had switched off looked like a healthy idle one. It now writes one line when dispatch goes off and one when it comes back, keeps that state across a restart so a tick does not repeat it, and the panel shows the line while the queue is empty. The "claim loop is not ticking" warning is still there for a loop that really has stopped.
