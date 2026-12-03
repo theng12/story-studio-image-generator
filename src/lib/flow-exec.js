@@ -184,18 +184,26 @@ export async function flowCommand(command) {
     };
     // Model keys never appear in a capturable RPC; the app renders their labels
     // from its own bundle. A bundled record counts as live only while the signed-in
-    // page shows its exact label as a line of its own. The key still comes from us.
-    // shortcut: a closed model picker shows no labels, so it stays fallback;
-    // move to a backend listing once Flow exposes one.
+    // page shows its exact label — alone, or at the start of a line the composer
+    // renders as "<label> ⚡ x2". A line that continues with a letter is a different
+    // model ("Nano Banana 2.1 Lite"), never a bare UI suffix. The key still comes from us.
+    const showsLabel = (line, label) => {
+      if (line === label) return true;
+      if (!line.startsWith(label)) return false;
+      const rest = line.slice(label.length).trim();
+      return rest !== '' && /^[^A-Za-z]/.test(rest);
+    };
     const listImageModels = async () => {
       let signedIn = false;
       try {
         wiz();
         signedIn = true;
       } catch { /* a signed-out tab still needs a state result */ }
-      const lines = new Set(typeof document === 'undefined' ? []
-        : String(document.body?.innerText || '').split('\n').map((line) => line.replace(/\s+/g, ' ').trim()));
-      const entries = signedIn ? KNOWN_MODELS.filter(([, label]) => lines.has(label)).map(([id, label]) => ({ id, label })) : [];
+      const lines = typeof document === 'undefined' ? []
+        : String(document.body?.innerText || '').split('\n').map((line) => line.replace(/\s+/g, ' ').trim());
+      const entries = signedIn
+        ? KNOWN_MODELS.filter(([, label]) => lines.some((line) => showsLabel(line, label))).map(([id, label]) => ({ id, label }))
+        : [];
       return { entries, source: entries.length ? 'live' : 'fallback', signedIn, projectId: currentProjectId() };
     };
     const preparedRequests = window.__STORY_STUDIO_FLOW_IMAGE_PREPARATIONS__ ||= new Map();

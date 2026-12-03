@@ -41,7 +41,7 @@ test('real serialized Flow helper never calls the provider for inventory and sta
 
 test('a label the picker no longer shows yields no live entry', async () => {
   // Old names seen before the rename: neither is live now, and nothing is fuzzy-matched.
-  const body = { innerText: 'Nano Banana Pro\nNano Banana 2\nNano Banana\nNano Banana 2.1 beta' };
+  const body = { innerText: 'Nano Banana Pro\nNano Banana 2\nNano Banana\nNano Banana 2.1 beta\nNano Banana 2.1 Lite' };
   const command = runInNewContext(`(${flowCommand.toString()})`, {
     window: { WIZ_global_data: { SNlM0e: 'fixture-only' } },
     location: { pathname: '/project/12345678-1234-1234-1234-123456789abc' },
@@ -52,9 +52,12 @@ test('a label the picker no longer shows yields no live entry', async () => {
   assert.equal(result.result.entries.length, 0);
 });
 
-test('a bundled model counts as live only while the signed-in page shows its exact label', async () => {
+test('a bundled model counts as live as the composer renders it', async () => {
+  // Flow shows the model inside a button: "Nano Banana 2.1 ⚡ x2" — never the bare label
+  // on a line of its own. A line that continues with a word ("… Lite", "… beta") is
+  // another model and must not promote this one.
   const locate = { pathname: '/project/12345678-1234-1234-1234-123456789abc' };
-  const body = { innerText: 'New project\nNano Banana 2 Lite\nNano Banana 2.1\nCreate\nNano Banana 2 Lite' };
+  const body = { innerText: 'New project\nNano Banana 2.1 ⚡ x2\nCreate\nNano Banana 2 Lite ⚡ x2' };
   const signedIn = runInNewContext(`(${flowCommand.toString()})`, {
     window: { WIZ_global_data: { SNlM0e: 'fixture-only' } }, location: locate, document: { body },
   });

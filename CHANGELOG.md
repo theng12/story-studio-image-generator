@@ -11,6 +11,7 @@ new version. Older releases live in `git log`.
 - Every Gateway field carries its own hint, and the token has Show and Copy actions here as well as on Gateway's worker row.
 - The panel and Settings show three states that never read the same: **Not configured**, **Saved, not verified**, **Verified and claiming**.
 - Settings is one layout across all three generator extensions: Appearance, then Gateway Studio, then Mode, with the Flow request ids last.
+- Flow model discovery reads the composer as it renders — the model inside its button as `Nano Banana 2.1 ⚡ x2`, not a bare label on its own line. Every run used to return the fallback catalogue, so Gateway work was blocked at `flow-inventory` and this worker never claimed an image. A line that continues with a word (`… Lite`, `… beta`) is another model and still does not promote this one.
 - The heartbeat and every claim now carry the captured Flow model listing (id, label, modalities, lengths, ratios, reference limit), so Gateway can offer the models this worker can actually run instead of a copied catalogue. Only a real capture travels; a fallback list is never reported as live.
 
 ## 0.50.37 — 2026-11-26
