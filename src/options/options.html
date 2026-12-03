@@ -2,79 +2,83 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Story Studio Image Generator — Settings</title>
     <script src="../lib/theme-preload.js"></script>
     <link rel="stylesheet" href="../popup/popup.css" />
     <link rel="stylesheet" href="options.css" />
-    <style>
-      body { max-width: none; margin: 0; padding: 28px 16px; }
-      .field { margin-bottom: 14px; }
-      .hint { font-size: 12px; color: var(--muted); margin-top: 3px; }
-    </style>
   </head>
   <body class="settings-page">
-    <header class="settings-header"><h1>Story Studio Image Generator — Settings</h1></header>
+    <div class="settings-wrap">
+      <header class="settings-header"><h1>Story Studio Image Generator — Settings</h1></header>
 
-    <section class="card settings-section">
-      <div class="field">
-        <span class="label">Working mode</span>
-        <select id="workingMode">
-          <option value="standalone" selected>Standalone</option>
-          <option value="gateway">Gateway Studio</option>
-        </select>
-      </div>
-    </section>
+      <section class="settings-section">
+        <span class="settings-section-title">Appearance</span>
+        <label>Theme
+          <select id="theme">
+            <option value="system">System (match OS)</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+      </section>
 
-    <section class="card settings-section">
-      <div class="label">Flow request ids (advanced)</div>
-      <div class="hint">Resolved from the live page each time; these are only the fallback used when discovery cannot identify one. A Flow change is fixed here, without reinstalling.</div>
-      <div class="edit-grid">
-        <label class="field">Generate<input type="text" id="rpcIdGenerate" autocomplete="off" spellcheck="false" maxlength="32" /></label>
-        <label class="field">Upload<input type="text" id="rpcIdUpload" autocomplete="off" spellcheck="false" maxlength="32" /></label>
-      </div>
-    </section>
-
-    <section class="card settings-section">
-      <div class="label">Gateway Studio (image worker)</div>
-      <div class="field">
+      <section class="settings-section">
+        <span class="settings-section-title">Gateway Studio</span>
         <label class="checkbox">
           <input type="checkbox" id="gatewayModeEnabled" />
           <span>Enable Gateway image worker mode</span>
         </label>
-        <div class="hint">Off by default. Select Gateway Studio in the side panel to receive image jobs. This candidate supports captured image models and needs a Gateway server with image workers enabled.</div>
-      </div>
-      <div id="gatewayFields" class="hidden">
-        <div class="field">
-          <label class="label" for="gatewayUrl">Gateway address</label>
-          <input type="url" id="gatewayUrl" placeholder="Gateway server address" />
-        </div>
-        <div class="field">
-          <label class="label" for="gatewayToken">Worker token</label>
-          <input type="password" id="gatewayToken" autocomplete="new-password" placeholder="Token from Gateway" />
-          <div class="hint">Stored locally, never synced or logged.</div>
-        </div>
-        <div class="field">
-          <label class="label" for="gatewayWorkerId">Worker ID</label>
-          <input type="text" id="gatewayWorkerId" maxlength="120" placeholder="Worker ID from Gateway" />
-          <div class="row">
-            <button id="generateGatewayWorkerId" class="btn small">Generate new ID</button>
-            <button id="grantGateway" class="btn small">Grant access</button>
-            <button id="testGateway" class="btn small">Test connection</button>
+        <p class="hint">Off by default. Select Gateway Studio in the side panel to receive image jobs. Needs a Gateway server with image workers enabled.</p>
+        <div id="gatewayFields">
+          <label>Gateway address
+            <input type="url" id="gatewayUrl" placeholder="http://127.0.0.1:8787" />
+          </label>
+          <p class="hint">On the same Mac as Gateway Studio KH: http://127.0.0.1:8787. A Gateway on another Mac needs that Mac's https address.</p>
+          <label>Worker ID
+            <input type="text" id="gatewayWorkerId" maxlength="120" placeholder="From Gateway: Providers → Workers" />
+          </label>
+          <p class="hint">Gateway Studio KH → Providers → Workers → Pair a worker. It must be the id that was paired; Test connection replaces it with the one your token belongs to if they differ.</p>
+          <label>Worker token
+            <input type="password" id="gatewayToken" autocomplete="new-password" placeholder="Token from Gateway" />
+          </label>
+          <p class="hint">Shown once when Gateway pairs the worker; Gateway cannot show it again. Kept in this browser only — copy it here whenever you need it.</p>
+          <div class="settings-actions">
+            <button id="grantGateway" class="btn small" type="button">Grant access</button>
+            <button id="testGateway" class="btn small" type="button">Test connection</button>
+            <button id="toggleToken" class="btn small" type="button">Show token</button>
+            <button id="copyToken" class="btn small" type="button">Copy token</button>
           </div>
-          <div id="gatewayTestStatus" class="hint" aria-live="polite"></div>
-        </div>
-        <div class="field">
+          <p id="gatewayState" class="hint" aria-live="polite"></p>
+          <p id="gatewayTestStatus" class="hint" aria-live="polite"></p>
           <div class="label">Credits per image</div>
-          <div class="hint">Flow images are free, so blank is quoted as 0 credits. Fill a model in only to declare a different price; the worker never reads one from the page.</div>
+          <p class="hint">Flow images are free, so blank is quoted as 0 credits. Fill a model in only to declare a different price; the worker never reads one from the page.</p>
           <div id="gatewayPrices"></div>
-          <div id="gatewayPriceStatus" class="hint" aria-live="polite"></div>
+          <p id="gatewayPriceStatus" class="hint" aria-live="polite"></p>
         </div>
-      </div>
-    </section>
+      </section>
 
-    <div class="row end settings-footer">
-      <span id="saved" class="muted small"></span>
-      <button id="save" class="btn primary">Save</button>
+      <section class="settings-section">
+        <span class="settings-section-title">Mode</span>
+        <label>Working mode
+          <select id="workingMode">
+            <option value="standalone" selected>Standalone</option>
+            <option value="gateway">Gateway Studio</option>
+          </select>
+        </label>
+      </section>
+
+      <section class="settings-section">
+        <span class="settings-section-title">Flow request ids (advanced)</span>
+        <p class="hint">Resolved from the live page each time; these are only the fallback used when discovery cannot identify one. A Flow change is fixed here, without reinstalling.</p>
+        <label>Generate<input type="text" id="rpcIdGenerate" autocomplete="off" spellcheck="false" maxlength="32" /></label>
+        <label>Upload<input type="text" id="rpcIdUpload" autocomplete="off" spellcheck="false" maxlength="32" /></label>
+      </section>
+
+      <div class="settings-footer">
+        <span id="saved" class="muted small" aria-live="polite"></span>
+        <button id="save" class="btn primary">Save</button>
+      </div>
     </div>
 
     <script type="module" src="options.js"></script>

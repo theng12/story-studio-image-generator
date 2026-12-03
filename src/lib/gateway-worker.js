@@ -7,7 +7,19 @@ import { normalizeFlowProjectId } from './config.js';
 export const GATEWAY_IMAGE_KINDS = Object.freeze(['image']);
 // Only the ratios with an observed submit value; the rest are refused at claim.
 export const GATEWAY_IMAGE_ASPECTS = Object.freeze(['16:9', '9:16']);
-export const createImageGatewayWorkerId = () => `imgworker_${crypto.randomUUID()}`;
+
+// The one place the panel and Settings agree on what the saved connection is.
+// `verified` is stamped by the worker only after a real health read, and carries a fingerprint of
+// the exact address + worker id + token, so editing any of them drops back to "not verified".
+export function gatewayConnectionState({ baseUrl, workerId, token, verified, fingerprint }) {
+  if (!String(baseUrl || '').trim() || !String(workerId || '').trim() || !String(token || '').trim()) {
+    return { key: 'unconfigured', text: 'Not configured — fill in the address, worker id and token.' };
+  }
+  if (verified && fingerprint && verified.fingerprint === fingerprint) {
+    return { key: 'verified', text: 'Verified and claiming — Gateway answered with this worker.' };
+  }
+  return { key: 'saved', text: 'Saved, not verified — press Test connection.' };
+}
 
 // The Gateway owns the claim truth: it holds a job whose worker has been silent past its own
 // advertised `leaseSeconds` (GET /api/workers/health). This marker is only a local guard against

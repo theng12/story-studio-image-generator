@@ -14,7 +14,7 @@ import {
 import { PROVIDERS, getProvider } from '../lib/providers.js';
 import { initTheme } from '../lib/theme.js';
 import { modelSnapshotDiagnostic, resolveStoredFlowModelId } from '../lib/model-identity.js';
-import { createImageGatewayWorkerId } from '../lib/gateway-worker.js';
+import { gatewayBinding, gatewayConnectionState } from '../lib/gateway-worker.js';
 import { readWorkMode, writeWorkMode } from '../lib/work-mode.js';
 
 const $ = (id) => document.getElementById(id);
@@ -358,10 +358,6 @@ function wire() {
   $('gatewayToken').onchange = () => saveGatewayField({ gatewayToken: $('gatewayToken').value.trim() });
   $('gatewayWorkerId').onchange = () => saveGatewayField({ gatewayWorkerId: $('gatewayWorkerId').value.trim() });
   $('gatewayModeEnabled').onchange = () => saveGatewayField({ gatewayModeEnabled: $('gatewayModeEnabled').checked });
-  $('generateGatewayWorkerId').onclick = async () => {
-    $('gatewayWorkerId').value = createImageGatewayWorkerId();
-    await saveGatewayField({ gatewayWorkerId: $('gatewayWorkerId').value });
-  };
   $('testGateway').onclick = testGatewayConnection;
   $('gatewayClaim').onclick = async () => {
     const status = $('gatewayPanelStatus');
@@ -394,12 +390,24 @@ async function setWorkMode(mode) {
 
 let gatewayRelayMachineId = '';
 let gatewayReadiness = null;
+let gatewayVerified = null;
+let gatewayFingerprint = '';
+
+async function refreshGatewayFingerprint() {
+  try {
+    gatewayFingerprint = await gatewayBinding(settings);
+  } catch {
+    gatewayFingerprint = '';
+  }
+}
 
 async function refreshGatewayConnection() {
   settings = await getSettings();
-  const stored = await chrome.storage.local.get(['gatewayRelayMachineId', 'gatewayReadiness']);
+  const stored = await chrome.storage.local.get(['gatewayRelayMachineId', 'gatewayReadiness', 'gatewayVerified']);
   gatewayRelayMachineId = stored.gatewayRelayMachineId || '';
   gatewayReadiness = stored.gatewayReadiness || null;
+  gatewayVerified = stored.gatewayVerified || null;
+  await refreshGatewayFingerprint();
   populateGatewayPanel();
   renderGatewayConnection();
 }
@@ -407,32 +415,36 @@ async function refreshGatewayConnection() {
 // Relay seeds the connection while this panel may already be open; follow it live.
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
-  if (!changes.gatewayConnection && !changes.gatewayRelayMachineId && !changes.imageGeneratorWorkMode && !changes.gatewayReadiness) return;
+  if (!changes.gatewayConnection && !changes.gatewayRelayMachineId && !changes.imageGeneratorWorkMode && !changes.gatewayReadiness && !changes.gatewayVerified) return;
   if (changes.gatewayRelayMachineId) gatewayRelayMachineId = changes.gatewayRelayMachineId.newValue || '';
   if (changes.gatewayReadiness) gatewayReadiness = changes.gatewayReadiness.newValue || null;
+  if (changes.gatewayVerified) gatewayVerified = changes.gatewayVerified.newValue || null;
   if (changes.gatewayConnection) settings = { ...settings, ...(changes.gatewayConnection.newValue || {}) };
-  populateGatewayPanel();
-  renderGatewayConnection();
+  refreshGatewayFingerprint().then(() => { populateGatewayPanel(); renderGatewayConnection(); });
 });
 
 function renderGatewayConnection() {
-  const connected = !!(settings.gatewayUrl && settings.gatewayToken && settings.gatewayWorkerId);
   const state = $('gatewayRelayState');
-  // A connected connection with a blocked Flow project says why; never a bare success line.
-  const blocked = connected && gatewayReadiness && gatewayReadiness.ready === false;
+  const connection = gatewayConnectionState({
+    baseUrl: settings.gatewayUrl, workerId: settings.gatewayWorkerId, token: settings.gatewayToken,
+    verified: gatewayVerified, fingerprint: gatewayFingerprint,
+  });
+  const verified = connection.key === 'verified';
+  // A verified connection with a blocked Flow project says why; never a bare success line.
+  const blocked = verified && gatewayReadiness && gatewayReadiness.ready === false;
   state.textContent = blocked
-    ? `Connected through Relay · ${gatewayReadiness.reason || 'Flow is not ready'}`
-    : connected
-      ? `Connected${gatewayRelayMachineId ? ` through Relay · ${gatewayRelayMachineId}` : ''}`
-      : (gatewayReadiness?.ready === false && gatewayReadiness.reason) || 'Not connected';
-  state.classList.toggle('ok', connected && !blocked);
-  // Fields are one click away when connected; open by default when nothing is connected.
-  $('gatewayDetails').open = !connected;
-  if (connected) {
+    ? `${connection.text} · Flow is not ready: ${gatewayReadiness.reason || 'unknown'}`
+    : verified && gatewayRelayMachineId
+      ? `${connection.text} · Connected through Relay · ${gatewayRelayMachineId}`
+      : connection.text;
+  state.classList.toggle('ok', verified && !blocked);
+  // Fields are one click away when verified; open by default when nothing is connected yet.
+  $('gatewayDetails').open = !verified;
+  if (verified) {
     $('gatewayPanelStatus').textContent = '';
-  } else if (!$('gatewayPanelStatus').textContent.trim()) {
+  } else if (connection.key === 'unconfigured' && (gatewayReadiness?.ready === false && gatewayReadiness.reason || gatewayRelayMachineId)) {
     // Never blame the person for a blank form Relay can fill: name the real retry.
-    $('gatewayPanelStatus').textContent = 'Relay has not finished connecting this browser. Open the account from Relay again to retry.';
+    $('gatewayPanelStatus').textContent = gatewayReadiness?.reason || 'Relay has not finished connecting this browser. Open the account from Relay again to retry.';
   }
 }
 
@@ -445,6 +457,8 @@ function populateGatewayPanel() {
 
 async function saveGatewayField(patch) {
   settings = await saveSettings(patch);
+  // Values just changed, so any earlier verification no longer describes them.
+  await refreshGatewayFingerprint();
   renderGatewayConnection();
   flashSaved();
 }
@@ -455,9 +469,12 @@ async function testGatewayConnection() {
   try {
     const result = await chrome.runtime.sendMessage({ type: 'gateway:testConnection' });
     if (!result?.ok) throw new Error(result?.error || 'Couldn’t connect to Gateway.');
-    status.textContent = `Gateway connected. ${Number.isFinite(result.balance?.value) ? `${result.balance.value} credits remaining.` : 'Remaining credits unknown.'} Upload limit: ${result.maxResultBytes} bytes.`;
+    // The token's authenticated identity is the worker id; show the one Gateway named.
+    await refreshGatewayConnection();
+    status.textContent = `Gateway connected — worker ${result.workerId} can claim work. ${Number.isFinite(result.balance?.value) ? `${result.balance.value} credits remaining.` : 'Remaining credits unknown.'} Upload limit: ${result.maxResultBytes} bytes.`;
   } catch (error) {
-    status.textContent = `Couldn’t connect: ${error.message}`;
+    status.textContent = error.message;
+    await refreshGatewayConnection();
   }
 }
 

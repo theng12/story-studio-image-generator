@@ -109,7 +109,8 @@ export const DEFAULTS = {
   // the user opts in by filling URL + token + worker id. Health test is
   // user-triggered only.
   gatewayModeEnabled: false,
-  gatewayUrl: '',
+  // Same Mac as Gateway Studio KH: the address is prefilled so nobody has to know it.
+  gatewayUrl: 'http://127.0.0.1:8787',
   gatewayToken: '',
   gatewayWorkerId: '',
   // What the user says one image costs, keyed by Flow model id. Flow images are
@@ -199,6 +200,8 @@ export function normalizeSettings(settings) {
     .map(([key, value]) => [key, Number(value)]));
   settings.flowProjectId = normalizeFlowProjectId(settings.flowProjectId);
   settings.flowWorkspaceUrl = normalizeFlowWorkspaceUrl(settings.flowWorkspaceUrl);
+  // A blank saved address means "never filled in", not "no Gateway": show this Mac's.
+  settings.gatewayUrl = String(settings.gatewayUrl || DEFAULTS.gatewayUrl).trim().replace(/\/+$/, '');
   if (!QWEN_ASPECT_RATIOS.has(settings.qwenAspectRatio)) settings.qwenAspectRatio = DEFAULTS.qwenAspectRatio;
   if (!QWEN_ASPECT_RATIOS.has(settings.aistudioAspectRatio)) settings.aistudioAspectRatio = DEFAULTS.aistudioAspectRatio;
   if (!QWEN_ASPECT_RATIOS.has(settings.chatgptAspectRatio)) settings.chatgptAspectRatio = DEFAULTS.chatgptAspectRatio;

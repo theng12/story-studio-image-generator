@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { claimMarkerIsStale, gatewayBinding, imageGatewayJobToItem, normalizeImageGatewayJob } from '../src/lib/gateway-worker.js';
+import { claimMarkerIsStale, gatewayBinding, gatewayConnectionState, imageGatewayJobToItem, normalizeImageGatewayJob } from '../src/lib/gateway-worker.js';
 import { assertQueuedModelIdentity } from '../src/lib/model-identity.js';
 import { canRetryItem, isUnsupportedQueueItem, recoverInterruptedQueue } from '../src/lib/queue-migration.js';
 import { enqueueItems } from '../src/lib/queue-operations.js';
@@ -88,7 +88,10 @@ test('actual transport uses claim envelope and encoded job route; strict acknowl
     answer = { ok: true, kind: 'image', workerId: connection.gatewayWorkerId, maxResultBytes: 1024 };
     assert.equal((await testImageGateway(connection)).maxResultBytes, 1024);
     answer = { ok: true, kind: 'image', maxResultBytes: 1024 };
-    await assert.rejects(testImageGateway(connection), /does not match/);
+    await assert.rejects(testImageGateway(connection), /no worker id/);
+    // The token's identity is authoritative: a different id is returned so the caller adopts it.
+    answer = { ok: true, kind: 'image', workerId: 'paired-worker', maxResultBytes: 1024 };
+    assert.equal((await testImageGateway(connection)).workerId, 'paired-worker');
     assert.equal(calls[0].init.redirect, 'error');
   } finally { globalThis.fetch = original; }
 });
@@ -111,4 +114,25 @@ test('an unsettled claim marker expires on Gateway\'s lease, never on a person',
   // caller stamps one on first sight (`liveClaimMarker`), which bounds it to one lease from then.
   assert.equal(claimMarkerIsStale({ binding: 'b' }, 600, now), false);
   assert.equal(claimMarkerIsStale(null, 600, now), false);
+});
+
+test('the three connection states never read the same', () => {
+  const saved = { baseUrl: 'http://127.0.0.1:8787', workerId: 'img-worker', token: 'ekw_x' };
+  assert.equal(gatewayConnectionState({ baseUrl: '', workerId: '', token: '' }).key, 'unconfigured');
+  assert.equal(gatewayConnectionState(saved).key, 'saved');
+  assert.equal(gatewayConnectionState({ ...saved, verified: { fingerprint: 'other' }, fingerprint: 'mine' }).key, 'saved');
+  assert.equal(gatewayConnectionState({ ...saved, verified: { fingerprint: 'mine' }, fingerprint: 'mine' }).key, 'verified');
+});
+
+test('a refused token, a switched-off Gateway and a dead network read differently', async () => {
+  const original = globalThis.fetch;
+  const connection = { gatewayUrl: 'http://127.0.0.1:8787', gatewayToken: 'fixture-token', gatewayWorkerId: 'img' };
+  try {
+    globalThis.fetch = async () => new Response('{}', { status: 401 });
+    await assert.rejects(testImageGateway(connection), /Token refused \(HTTP 401\)/);
+    globalThis.fetch = async () => new Response('{}', { status: 404 });
+    await assert.rejects(testImageGateway(connection), /browser workers are switched off/);
+    globalThis.fetch = async () => { throw new TypeError('Failed to fetch'); };
+    await assert.rejects(testImageGateway(connection), /unreachable/);
+  } finally { globalThis.fetch = original; }
 });

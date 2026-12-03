@@ -3,26 +3,76 @@ import {
   saveSettings,
   flowWorkspace,
 } from '../lib/config.js';
-import { initTheme } from '../lib/theme.js';
-import { createImageGatewayWorkerId } from '../lib/gateway-worker.js';
+import { initTheme, setTheme } from '../lib/theme.js';
+import { gatewayBinding, gatewayConnectionState } from '../lib/gateway-worker.js';
 import { FLOW_FALLBACK_MODELS } from '../lib/providers.js';
 import { readWorkMode, writeWorkMode } from '../lib/work-mode.js';
 
 const $ = (id) => document.getElementById(id);
-const FIELDS = ['gatewayUrl', 'gatewayToken', 'gatewayWorkerId'];
+const FIELDS = ['theme', 'gatewayUrl', 'gatewayToken', 'gatewayWorkerId'];
 const CHECKBOX_FIELDS = ['gatewayModeEnabled'];
 // Advanced fallback ids; discovery on the live page wins, these only fill a miss.
 const RPC_FIELDS = { rpcIdGenerate: 'generate', rpcIdUpload: 'upload' };
 
+let gatewayVerified = null;
+
 async function load() {
-  await initTheme();
+  const theme = await initTheme();
   const s = await getSettings();
   for (const f of FIELDS) if ($(f)) $(f).value = s[f] ?? '';
+  $('theme').value = theme;
   for (const f of CHECKBOX_FIELDS) if ($(f)) $(f).checked = !!s[f];
   for (const [id, name] of Object.entries(RPC_FIELDS)) if ($(id)) $(id).value = s.rpcIds?.[name] || '';
   await loadMode();
-  refreshVisibility();
   renderGatewayPrices(s);
+  await loadGatewayVerified();
+  await refreshGatewayState();
+
+  $('theme').addEventListener('change', () => setTheme($('theme').value));
+  $('save').addEventListener('click', save);
+  $('testGateway').addEventListener('click', testGatewayConnection);
+  $('toggleToken').addEventListener('click', () => {
+    const token = $('gatewayToken');
+    token.type = token.type === 'password' ? 'text' : 'password';
+    $('toggleToken').textContent = token.type === 'password' ? 'Show token' : 'Hide token';
+  });
+  $('copyToken').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText($('gatewayToken').value);
+      showSaved('✓ Token copied');
+    } catch {
+      $('gatewayToken').type = 'text';
+      $('toggleToken').textContent = 'Hide token';
+      showSaved('Select the token and copy it.');
+    }
+  });
+  for (const f of ['gatewayUrl', 'gatewayWorkerId', 'gatewayToken']) {
+    $(f).addEventListener('input', refreshGatewayState);
+  }
+}
+
+// The three states the person can tell apart: not configured, saved (not proven), verified.
+async function refreshGatewayState() {
+  const input = {
+    baseUrl: $('gatewayUrl').value.trim(),
+    workerId: $('gatewayWorkerId').value.trim(),
+    token: $('gatewayToken').value.trim(),
+  };
+  let fingerprint = '';
+  if (input.baseUrl && input.workerId && input.token) {
+    fingerprint = await gatewayBinding({
+      gatewayUrl: input.baseUrl, gatewayWorkerId: input.workerId, gatewayToken: input.token,
+    }).catch(() => '');
+  }
+  const state = gatewayConnectionState({ ...input, verified: gatewayVerified, fingerprint });
+  const el = $('gatewayState');
+  if (!el) return;
+  el.textContent = state.text;
+  el.dataset.state = state.key;
+}
+
+async function loadGatewayVerified() {
+  gatewayVerified = (await chrome.storage.local.get('gatewayVerified')).gatewayVerified || null;
 }
 
 // One price per Flow model. Blank means unknown, and unknown never generates.
@@ -80,7 +130,7 @@ function showSaved(msg = '✓ Saved') {
   el.style.color = 'var(--ok)';
   el.style.fontWeight = '600';
   clearTimeout(savedTimer);
-  savedTimer = setTimeout(() => (el.textContent = ''), 2500);
+  savedTimer = setTimeout(() => (el.textContent = ''), 4000);
 }
 
 async function save() {
@@ -96,6 +146,7 @@ async function save() {
   patch.rpcIds = { ...(await getSettings()).rpcIds, ...rpcIds };
   await saveSettings(patch);
   showSaved();
+  await refreshGatewayState();
 }
 
 // Auto-save each field as you edit, so there's never a "did it save?" doubt.
@@ -115,20 +166,12 @@ function originPattern(url) {
   }
 }
 
-const MODE_KEY = 'imageGeneratorWorkMode';
-
 async function loadMode() {
   if ($('workingMode')) $('workingMode').value = await readWorkMode();
 }
 
-function refreshVisibility() {
-  const fields = $('gatewayFields');
-  if (fields) fields.classList.toggle('hidden', !$('gatewayModeEnabled')?.checked);
-}
-
 async function saveMode() {
   if ($('workingMode')) await writeWorkMode($('workingMode').value);
-  refreshVisibility();
   await requestFlowAccess();
 }
 
@@ -136,12 +179,6 @@ async function requestFlowAccess() {
   // The Flow address is fixed, so its host permission is asked for here instead
   // of from a separate address field and grant button.
   await chrome.permissions.request({ origins: [`${flowWorkspace().origin}/*`] }).catch(() => false);
-}
-
-async function generateGatewayId() {
-  const id = createImageGatewayWorkerId();
-  if ($('gatewayWorkerId')) $('gatewayWorkerId').value = id;
-  await autoSave();
 }
 
 async function testGatewayConnection() {
@@ -152,23 +189,23 @@ async function testGatewayConnection() {
   await save();
   try {
     const result = await chrome.runtime.sendMessage({ type: 'gateway:testConnection' });
-    if (result?.ok) {
-      status.textContent = `Gateway connected. ${Number.isFinite(result.balance?.value) ? `${result.balance.value} credits remaining.` : 'Remaining credits unknown.'} Upload limit: ${result.maxResultBytes} bytes. Select Gateway Studio in the side panel to receive jobs.`;
-      status.style.color = 'var(--ok)';
-    } else {
-      status.textContent = result?.error || 'Couldn’t connect to Gateway.';
-      status.style.color = 'var(--err)';
-    }
+    if (!result?.ok) throw new Error(result?.error || 'Couldn’t connect to Gateway.');
+    // The token's identity wins over anything typed, so the two cannot disagree.
+    const fresh = await getSettings();
+    $('gatewayWorkerId').value = fresh.gatewayWorkerId || '';
+    await loadGatewayVerified();
+    await refreshGatewayState();
+    status.textContent = `Gateway connected — worker ${result.workerId} can claim work.${Number.isFinite(result.balance?.value) ? ` ${result.balance.value} credits remaining.` : ''}`;
+    status.style.color = 'var(--ok)';
   } catch (error) {
-    status.textContent = `Couldn’t connect: ${error.message}`;
+    await refreshGatewayState();
+    status.textContent = error.message;
     status.style.color = 'var(--err)';
   }
 }
 
 if ($('workingMode')) $('workingMode').addEventListener('change', () => { saveMode(); });
-if ($('gatewayModeEnabled')) $('gatewayModeEnabled').addEventListener('change', () => { refreshVisibility(); requestFlowAccess(); autoSave(); });
-if ($('generateGatewayWorkerId')) $('generateGatewayWorkerId').onclick = generateGatewayId;
-if ($('testGateway')) $('testGateway').onclick = testGatewayConnection;
+if ($('gatewayModeEnabled')) $('gatewayModeEnabled').addEventListener('change', () => { requestFlowAccess(); autoSave(); });
 if ($('grantGateway')) $('grantGateway').onclick = async () => {
   const status = $('gatewayTestStatus');
   const pattern = originPattern($('gatewayUrl').value.trim());

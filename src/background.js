@@ -1570,17 +1570,31 @@ async function liveClaimMarker(marker) {
   await writeStatus('The last Gateway claim went unanswered past its lease; it has expired and this worker will claim again.', 'err');
   return null;
 }
+// A successful health read is the only thing that makes the connection "verified"; the
+// fingerprint ties it to the exact address, worker id and token, so an edit drops the state back.
+async function stampGatewayVerified(settings, health) {
+  const connected = settings.gatewayWorkerId === health.workerId
+    ? settings : await saveSettings({ gatewayWorkerId: health.workerId });
+  await chrome.storage.local.set({
+    gatewayVerified: { fingerprint: await gatewayBinding(connected), workerId: health.workerId, kind: 'image', at: Date.now() },
+  });
+  return connected;
+}
 async function syncGatewayTelemetry(settings) {
   const health = await testImageGateway(settings);
   // The one health read per tick is also where the lease is learned.
   knownLeaseSeconds = health.leaseSeconds;
+  // The token's authenticated identity is the worker id; a typed id that disagrees is replaced.
+  settings = await stampGatewayVerified(settings, health);
   await applyGatewayControl(settings, health.control);
   // Heartbeats carry the real account and project, or every one reports unknown/not_ready.
   const inspected = await inspectFlowAccountDetailed();
   // A changed response is applied first; its acknowledgement uses a new readback.
   for (let attempt = 0; attempt < 2; attempt++) {
     const telemetry = await gatewayTelemetry(await getSettings(), inspected.account, inspected);
-    const answer = await reportImageTelemetry(settings, telemetry, inspected.account);
+    // Gateway refuses a heartbeat whose account block disagrees with telemetry.state; the claim
+    // path already sends the merged block, and this heartbeat is what ran inside the claim tick.
+    const answer = await reportImageTelemetry(settings, telemetry, gatewayAccountBlock(inspected.account, telemetry));
     const applied = await applyGatewayControl(settings, answer.control);
     if (telemetry.state.controlRevision === applied.revision) break;
   }
@@ -1980,6 +1994,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     case 'gateway:testConnection':
       reply(getSettings().then(async (settings) => {
         const health = await testImageGateway(settings);
+        await stampGatewayVerified(settings, health);
         await applyGatewayControl(settings, health.control);
         return { ...health, balance: (await inspectFlowAccount())?.balance || null };
       }));
